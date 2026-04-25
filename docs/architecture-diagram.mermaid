@@ -1,0 +1,56 @@
+flowchart TD
+    subgraph CLIENT["🌐 Client Layer"]
+        UI["React Frontend\n(Vite + TypeScript)\nVercel"]
+    end
+
+    subgraph API["⚙️ Orchestration Layer"]
+        FAST["FastAPI Backend\n(Python 3.12)\nRailway / Render"]
+        RETRY["Retry Engine\n(Exponential Backoff\nmax 3 attempts)"]
+        ORCH["Integration Orchestrator\n(asyncio.gather — parallel calls)"]
+    end
+
+    subgraph DB["🗄️ Persistence Layer"]
+        PG["PostgreSQL\n(Railway managed)"]
+        T1["customers table"]
+        T2["integration_logs table"]
+    end
+
+    subgraph INTEGRATIONS["🔌 External Integrations"]
+        HS["HubSpot CRM API v3\nContact Create / Update\nhttps://api.hubapi.com"]
+        SG["SendGrid Mail API v3\nTransactional Email\nhttps://api.sendgrid.com"]
+        SL["Slack Incoming Webhook\nBlock Kit Notification\nhooks.slack.com"]
+    end
+
+    subgraph WEBHOOK["📥 Inbound Webhooks"]
+        WHR["POST /api/webhook/receive\nReceives external events\n(HubSpot, SendGrid delivery)"]
+    end
+
+    UI -->|"POST /api/onboard\n{name, email, company}"| FAST
+    UI -->|"GET /api/customers\nGET /api/dashboard/stats"| FAST
+
+    FAST --> ORCH
+    ORCH --> RETRY
+
+    RETRY -->|"Bearer Token Auth"| HS
+    RETRY -->|"API Key Auth"| SG
+    RETRY -->|"Webhook URL"| SL
+
+    FAST -->|"INSERT customer"| PG
+    PG --- T1
+    PG --- T2
+
+    ORCH -->|"INSERT integration_log\n(service, status, duration_ms)"| PG
+
+    HS -->|"contact_id"| ORCH
+    SG -->|"202 Accepted"| ORCH
+    SL -->|"ok"| ORCH
+
+    ORCH -->|"OnboardingResponse\n{overall_status, integrations[]}"| UI
+
+    WHR -->|"Log inbound event"| PG
+
+    style CLIENT fill:#1d4ed8,stroke:#3b82f6,color:#fff
+    style API fill:#1e293b,stroke:#334155,color:#e2e8f0
+    style DB fill:#14532d,stroke:#22c55e,color:#fff
+    style INTEGRATIONS fill:#7c2d12,stroke:#f97316,color:#fff
+    style WEBHOOK fill:#4c1d95,stroke:#8b5cf6,color:#fff

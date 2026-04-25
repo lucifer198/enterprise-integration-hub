@@ -1,0 +1,215 @@
+{
+  "info": {
+    "name": "Enterprise Integration Hub",
+    "description": "Complete API documentation for the Enterprise Integration Hub — a multi-API customer onboarding orchestration platform.\n\n## Overview\nThis collection covers all endpoints for triggering customer onboarding, monitoring integration status, and receiving inbound webhooks.\n\n## Base URL\nSet the `base_url` variable to your deployed backend URL or `http://localhost:8000` for local development.\n\n## Auth\nNo auth required on this API itself — auth is handled service-side (HubSpot, SendGrid, Slack credentials are configured as server environment variables).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_postman_id": "enterprise-integration-hub-v1"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000",
+      "type": "string",
+      "description": "Backend base URL. Replace with Railway/Render URL for production."
+    }
+  ],
+  "item": [
+    {
+      "name": "Health & Status",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": ["{{base_url}}"],
+              "path": ["health"]
+            },
+            "description": "Verifies the backend service is running and reachable. Returns service name and version.\n\n**Expected Response:** `200 OK`\n```json\n{\n  \"status\": \"healthy\",\n  \"service\": \"Enterprise Integration Hub\",\n  \"version\": \"1.0.0\"\n}\n```"
+          },
+          "response": [
+            {
+              "name": "200 OK — Service healthy",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"status\": \"healthy\",\n  \"service\": \"Enterprise Integration Hub\",\n  \"version\": \"1.0.0\"\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Customer Onboarding",
+      "item": [
+        {
+          "name": "Trigger Customer Onboarding",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Jane Smith\",\n  \"email\": \"jane.smith@acmecorp.com\",\n  \"company\": \"Acme Corporation\",\n  \"phone\": \"+1 (555) 123-4567\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/onboard",
+              "host": ["{{base_url}}"],
+              "path": ["api", "onboard"]
+            },
+            "description": "**Primary onboarding endpoint.**\n\nOrchestrates three external API integrations in parallel:\n1. Creates a contact in HubSpot CRM\n2. Sends a transactional welcome email via SendGrid\n3. Posts a Block Kit notification to Slack\n\nAll integration results are logged to PostgreSQL regardless of success/failure.\n\n**Request Body:**\n| Field | Type | Required | Description |\n|-------|------|----------|-------------|\n| name | string | ✅ | Customer full name |\n| email | string | ✅ | Valid email address (must be unique) |\n| company | string | ✅ | Company or organization name |\n| phone | string | ❌ | Phone number (passed to HubSpot) |\n\n**Overall Status Logic:**\n- `complete` — All 3 integrations succeeded\n- `partial` — At least 1 succeeded, at least 1 failed\n- `failed` — All 3 integrations failed\n\n**Error Handling:**\nIndividual integration failures do NOT fail the entire request. Each integration is wrapped in a retry engine (3 attempts, exponential backoff) before being marked as failed. The response always returns the status of all three integrations."
+          },
+          "response": [
+            {
+              "name": "200 OK — All integrations succeeded",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"customer_id\": 42,\n  \"customer_name\": \"Jane Smith\",\n  \"customer_email\": \"jane.smith@acmecorp.com\",\n  \"overall_status\": \"complete\",\n  \"integrations\": [\n    {\n      \"service\": \"HubSpot CRM\",\n      \"status\": \"success\",\n      \"message\": \"HubSpot contact created successfully (id: 12345678)\",\n      \"timestamp\": \"2025-01-15T14:23:01.123456\",\n      \"duration_ms\": 342\n    },\n    {\n      \"service\": \"SendGrid Email\",\n      \"status\": \"success\",\n      \"message\": \"Welcome email sent to jane.smith@acmecorp.com (SendGrid message queued for delivery)\",\n      \"timestamp\": \"2025-01-15T14:23:01.456789\",\n      \"duration_ms\": 218\n    },\n    {\n      \"service\": \"Slack Notification\",\n      \"status\": \"success\",\n      \"message\": \"Slack notification posted to #customer-onboarding for Jane Smith (Acme Corporation)\",\n      \"timestamp\": \"2025-01-15T14:23:01.789012\",\n      \"duration_ms\": 195\n    }\n  ],\n  \"triggered_at\": \"2025-01-15T14:23:01.000000\"\n}"
+            },
+            {
+              "name": "200 OK — Partial success (1 failed)",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"customer_id\": 43,\n  \"customer_name\": \"John Doe\",\n  \"customer_email\": \"john@company.com\",\n  \"overall_status\": \"partial\",\n  \"integrations\": [\n    {\n      \"service\": \"HubSpot CRM\",\n      \"status\": \"success\",\n      \"message\": \"HubSpot contact created successfully (id: 87654321)\",\n      \"timestamp\": \"2025-01-15T14:30:00.000000\",\n      \"duration_ms\": 310\n    },\n    {\n      \"service\": \"SendGrid Email\",\n      \"status\": \"failed\",\n      \"message\": \"SendGrid Email failed after 3 attempts. Last error: SendGrid authentication failed — check that SENDGRID_API_KEY is valid and has 'Mail Send' permissions enabled in your SendGrid account.\",\n      \"timestamp\": \"2025-01-15T14:30:07.000000\",\n      \"duration_ms\": 7043\n    },\n    {\n      \"service\": \"Slack Notification\",\n      \"status\": \"success\",\n      \"message\": \"Slack notification posted to #customer-onboarding for John Doe (Company Inc)\",\n      \"timestamp\": \"2025-01-15T14:30:00.500000\",\n      \"duration_ms\": 201\n    }\n  ],\n  \"triggered_at\": \"2025-01-15T14:30:00.000000\"\n}"
+            },
+            {
+              "name": "422 Unprocessable Entity — Validation error",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "body": "{\n  \"detail\": [\n    {\n      \"loc\": [\"body\", \"email\"],\n      \"msg\": \"value is not a valid email address\",\n      \"type\": \"value_error.email\"\n    }\n  ]\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Customer Records",
+      "item": [
+        {
+          "name": "List All Customers",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/customers",
+              "host": ["{{base_url}}"],
+              "path": ["api", "customers"]
+            },
+            "description": "Returns all customers in descending order of creation date, each with their full integration log history.\n\nUsed by the dashboard to populate the customer list and status overview."
+          },
+          "response": [
+            {
+              "name": "200 OK — Customer list",
+              "status": "OK",
+              "code": 200,
+              "body": "[\n  {\n    \"id\": 42,\n    \"name\": \"Jane Smith\",\n    \"email\": \"jane.smith@acmecorp.com\",\n    \"company\": \"Acme Corporation\",\n    \"created_at\": \"2025-01-15T14:23:00.000000\",\n    \"integrations\": [\n      {\n        \"service\": \"HubSpot CRM\",\n        \"status\": \"success\",\n        \"message\": \"HubSpot contact created successfully (id: 12345678)\",\n        \"duration_ms\": 342,\n        \"timestamp\": \"2025-01-15T14:23:01.123456\"\n      }\n    ]\n  }\n]"
+            }
+          ]
+        },
+        {
+          "name": "Get Customer by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/customers/42",
+              "host": ["{{base_url}}"],
+              "path": ["api", "customers", "42"]
+            },
+            "description": "Returns a single customer with complete profile and all integration log entries.\n\nReplace `42` in the URL with the actual customer ID returned from the onboarding response."
+          },
+          "response": [
+            {
+              "name": "200 OK — Customer detail",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"id\": 42,\n  \"name\": \"Jane Smith\",\n  \"email\": \"jane.smith@acmecorp.com\",\n  \"company\": \"Acme Corporation\",\n  \"phone\": \"+1 (555) 123-4567\",\n  \"created_at\": \"2025-01-15T14:23:00.000000\",\n  \"integrations\": [\n    {\n      \"service\": \"HubSpot CRM\",\n      \"status\": \"success\",\n      \"message\": \"HubSpot contact created successfully (id: 12345678)\",\n      \"duration_ms\": 342,\n      \"timestamp\": \"2025-01-15T14:23:01.123456\"\n    },\n    {\n      \"service\": \"SendGrid Email\",\n      \"status\": \"success\",\n      \"message\": \"Welcome email sent to jane.smith@acmecorp.com\",\n      \"duration_ms\": 218,\n      \"timestamp\": \"2025-01-15T14:23:01.456789\"\n    },\n    {\n      \"service\": \"Slack Notification\",\n      \"status\": \"success\",\n      \"message\": \"Slack notification posted to #customer-onboarding for Jane Smith (Acme Corporation)\",\n      \"duration_ms\": 195,\n      \"timestamp\": \"2025-01-15T14:23:01.789012\"\n    }\n  ]\n}"
+            },
+            {
+              "name": "404 Not Found",
+              "status": "Not Found",
+              "code": 404,
+              "body": "{\n  \"detail\": \"Customer 42 not found\"\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Dashboard",
+      "item": [
+        {
+          "name": "Get Dashboard Stats",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/dashboard/stats",
+              "host": ["{{base_url}}"],
+              "path": ["api", "dashboard", "stats"]
+            },
+            "description": "Returns aggregate metrics used by the dashboard overview cards:\n- Total customers onboarded\n- Total API calls across all integrations\n- Success/failure counts\n- Overall success rate (%)\n- Average API call duration (ms)"
+          },
+          "response": [
+            {
+              "name": "200 OK — Dashboard stats",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"total_customers\": 28,\n  \"total_api_calls\": 84,\n  \"successful_calls\": 81,\n  \"failed_calls\": 3,\n  \"success_rate\": 96.4,\n  \"avg_duration_ms\": 287\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Webhooks",
+      "item": [
+        {
+          "name": "Receive Inbound Webhook",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event\": \"contact.propertyChange\",\n  \"objectId\": 12345678,\n  \"propertyName\": \"lifecyclestage\",\n  \"propertyValue\": \"customer\",\n  \"source\": \"hubspot\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/webhook/receive",
+              "host": ["{{base_url}}"],
+              "path": ["api", "webhook", "receive"]
+            },
+            "description": "Generic inbound webhook receiver. Accepts payloads from external services (HubSpot contact updates, SendGrid delivery events, etc.).\n\nConfigure this URL as a webhook destination in:\n- **HubSpot:** Settings → Integrations → Webhooks\n- **SendGrid:** Settings → Mail Settings → Event Webhook\n\nCurrently logs the payload to the application log. Extend this endpoint to trigger business logic based on incoming event types."
+          },
+          "response": [
+            {
+              "name": "200 OK — Webhook received",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"status\": \"received\",\n  \"timestamp\": \"2025-01-15T14:35:00.000000\"\n}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
